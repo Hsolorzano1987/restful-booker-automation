@@ -12,10 +12,12 @@ The solution combines:
 - Page Object Model (POM)
 - Builder Pattern
 - Dynamic Test Data Generation
+- Docker Containerization
+- CI/CD with GitHub Actions
 - AI Skill and Agent Integration
 - Human Review Process
 
-The framework was designed to be maintainable, scalable, and repeatable in a shared testing environment.
+The framework was designed to be maintainable, scalable, repeatable, and executable both locally and in CI in a shared testing environment.
 
 ---
 
@@ -47,6 +49,8 @@ POST /ui-api/booking
 | API Testing | Playwright APIRequestContext |
 | Design Pattern | Page Object Model |
 | Test Data Strategy | Builder Pattern |
+| Containerization | Docker & Docker Compose |
+| CI/CD | GitHub Actions |
 | AI Tooling | Microsoft 365 Copilot |
 | AI Agent | Playwright Booking Automation Agent |
 
@@ -56,6 +60,10 @@ POST /ui-api/booking
 
 ```text
 project-root
+│
+├── .github
+│   └── workflows
+│       └── playwright.yml
 │
 ├── docs
 │   ├── human-review.md
@@ -74,17 +82,16 @@ project-root
 │   │   └── models
 │   │
 │   ├── builders
-│   │
 │   ├── fixtures
-│   │
 │   ├── pages
-│   │
 │   ├── tests
 │   │   ├── api
 │   │   └── integration
-│   │
 │   └── utils
 │
+├── .dockerignore
+├── docker-compose.yml
+├── Dockerfile
 ├── playwright.config.ts
 ├── package.json
 └── README.md
@@ -372,12 +379,14 @@ docs/human-review.md
 Install project dependencies:
 
 ```bash
-npm install
+npm ci
 ```
+
+*(Use `npm install` only if you need to update `package-lock.json`)*
 
 ---
 
-# Execute All Tests
+# Execute All Tests Locally
 
 ```bash
 npx playwright test
@@ -393,7 +402,7 @@ npx playwright test src/tests/api
 
 ---
 
-# Execute UI Tests
+# Execute UI / Integration Tests
 
 ```bash
 npx playwright test src/tests/integration
@@ -409,7 +418,7 @@ npx playwright test src/tests/integration/booking-ui-api.spec.ts
 
 ---
 
-# Run With Browser Visible
+# Run With Browser Visible (Local Only)
 
 ```bash
 npx playwright test --headed
@@ -425,13 +434,74 @@ npx playwright test --debug
 
 ---
 
+# Docker Execution
+
+## Build Docker Image
+
+```bash
+docker compose build
+```
+
+## Execute All Tests in Docker (Headless)
+
+```bash
+docker compose run --rm playwright
+```
+
+## Execute Specific Scenario in Docker
+
+```bash
+docker compose run --rm playwright npx playwright test src/tests/integration/booking-ui-api.spec.ts
+```
+
+### Docker Notes
+
+- `Dockerfile` uses the official image `mcr.microsoft.com/playwright:v1.65.2-noble` matching the project Playwright version.
+- Dependencies are installed via `npm ci` for reproducible builds.
+- `.dockerignore` excludes `node_modules`, reports, test results, and local IDE config.
+- `docker-compose.yml` sets `init: true` and `ipc: host` to ensure Chromium stability inside the container.
+- `playwright.config.ts` runs headless by default (`headless: true`) so tests work both in Docker and CI without an XServer.
+- Reports and failure evidence are mounted to host folders `./playwright-report` and `./test-results`.
+
+---
+
+# CI/CD with GitHub Actions
+
+Workflow file:
+
+```text
+.github/workflows/playwright.yml
+```
+
+Triggers:
+
+- `push`
+- `pull_request`
+
+Pipeline details:
+
+- Runs inside the official Playwright container `mcr.microsoft.com/playwright:v1.65.2-noble`.
+- Installs dependencies with `npm ci`.
+- Executes tests with **2 parallel workers** (`workers: process.env.CI ? 2 : undefined`).
+- Uploads `playwright-report` and `test-results` as artifacts using `if: ${{ !cancelled() }}`.
+- Uses `if-no-files-found: ignore` on `test-results` to avoid empty-artifact warnings when all tests pass.
+
+## Smoke and Regression Gates Proposal
+
+- **Smoke Gate (Pull Requests):** Run API + UI/API integration spec (`booking-ui-api.spec.ts`) to validate critical booking flow before merge.
+- **Regression Gate (Main / Scheduled):** Run full suite (positive API, negative API, UI + API integration) with 2 workers and preserve HTML report and traces/screenshots as CI artifacts.
+
+---
+
 # Reporting
 
-Open Playwright HTML Report:
+Open Playwright HTML Report locally:
 
 ```bash
 npx playwright show-report
 ```
+
+Or download the `playwright-report` artifact from the GitHub Actions run.
 
 ---
 
@@ -445,6 +515,8 @@ During implementation several findings required framework adaptations:
 - Dynamic test data is required for repeatability.
 - AI generated code requires human review.
 - Stable automation depends on validating actual system behavior rather than assumptions.
+- Running Chromium inside Docker and CI requires headless mode (`headless: true`) and proper container settings (`init: true`, `ipc: host`).
+- `npm ci` and version-aligned Playwright container images prevent environment drift.
 
 ---
 
@@ -452,10 +524,10 @@ During implementation several findings required framework adaptations:
 
 - Dynamic room availability discovery.
 - Automated reservation cleanup.
-- CI/CD integration.
-- GitHub Actions pipeline execution.
+- Container image publishing to a registry.
 - Extended negative API coverage.
 - Automated AI review workflows.
+- Nightly scheduled regression pipeline.
 
 ---
 
